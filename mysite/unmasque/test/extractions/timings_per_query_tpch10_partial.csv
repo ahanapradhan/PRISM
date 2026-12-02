@@ -106,7 +106,7 @@ U12,ok,tpch10_allflags,False,True,True,True,True,hybrid,True,1.075,7.137,0.124,4
 F9,memkill,tpch10_allflags,,,,,,,,,,,,,,,,,,,,,,,,,,881.54,-9
 O9,memkill,tpch10_allflags,,,,,,,,,,,,,,,,,,,,,,,,,,488.77,-9
 N6,ok,tpch10_allflags,False,True,True,True,True,hybrid,True,2.347,9.767,0,83.48,0,231.282,0.262,0.193,0.147,0.075,3.857,0.975,0.679,1001.214,26.763,0,1760.858,1763.205,1767.02,0
-UK2,memkill,tpch10_allflags,,,,,,,,,,,,,,,,,,,,,,,,,,916.56,-9
+UK2,ok,tpch10_allflags,False,True,True,True,True,view,True,2,1.11,0.22,53.12,0,175.11,0.46,0.09,0.28,0.01,0.05,1.81,0,0,197.09,0,400,401.4,402,0
 UK4,memkill,tpch10_allflags,,,,,,,,,,,,,,,,,,,,,,,,,,111.05,-9
 UK5,memkill,tpch10_allflags,,,,,,,,,,,,,,,,,,,,,,,,,,171.92,-9
 UK6,memkill,tpch10_allflags,,,,,,,,,,,,,,,,,,,,,,,,,,106.37,-9
