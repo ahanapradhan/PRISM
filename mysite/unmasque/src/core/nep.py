@@ -20,6 +20,57 @@ class NepComparator(ResultComparator):
     def _create_working_schema(self):
         pass
 
+    # ------------------------------------------------------------------
+    # Server-side helpers
+    # ------------------------------------------------------------------
+    def _drop_relation(self, table):
+        """Drop ``table`` whether it currently exists as a view or a table."""
+        return self.connectionHelper.queries.drop_view_or_table_cascade(
+            self.connectionHelper.config.schema, table)
+
+    def _execute_in_db(self, sql):
+        """Run one statement; return True on success, False on any DB error."""
+        cur = self.connectionHelper.get_cursor()
+        self.logger.debug("..cur execute.." + sql)
+        try:
+            cur.execute(sql)
+            return True
+        except Exception as e:
+            self.logger.error(e)
+            return False
+
+    def _insert_nullfree_from_query(self, qualified_table, query):
+        """
+        INSERT ... SELECT executed entirely inside the engine.
+
+        Rows containing a NULL in *any* column are discarded. That is exactly
+        what the Python path (insert_data_into_Qh_table) did, and in PostgreSQL
+        ``<row> IS NOT NULL`` is true only when every field is non-NULL.
+        """
+        q = query.strip().rstrip(';')
+        return self._execute_in_db(
+            f"insert into {qualified_table} select * from ({q}) as q_sub where q_sub is not null;")
+
+    def create_table_from_Qh(self, Q_h):
+        """
+        Materialise Q_h's result into r_h without pulling rows into Python.
+        Falls back to the base-class (fetch + batched INSERT) path on failure.
+        """
+        r_h = self.get_fully_qualified_table_name(self.r_h)
+        r_e = self.get_fully_qualified_table_name(self.r_e)
+        self.connectionHelper.execute_sql(
+            [self.connectionHelper.queries.set_search_path(self.app.data_schema),
+             self._drop_relation(self.r_h),
+             self.connectionHelper.queries.create_unlogged_table_like(r_h, r_e)],
+            self.logger)
+        if self._insert_nullfree_from_query(r_h, Q_h):
+            self.row_count_r_h = self.connectionHelper.execute_sql_fetchone_0(
+                self.connectionHelper.queries.get_row_count(r_h))
+            return
+        self.logger.warning("Server-side r_h materialization failed; using client-side path.")
+        super().create_table_from_Qh(Q_h)
+
+    # ------------------------------------------------------------------
     def create_view_from_Q_E(self, Q_E):
         try:
             self.logger.debug(Q_E)
@@ -32,13 +83,16 @@ class NepComparator(ResultComparator):
                                               self.logger)
 
             if self.use_re:
-                self.connectionHelper.execute_sql([self.connectionHelper.queries.drop_table_cascade(
-                    self.get_fully_qualified_table_name(self.re_tab)),
-                    f"Create unlogged table {self.get_fully_qualified_table_name(self.re_tab)} "
-                    f"(like {self.get_fully_qualified_table_name(self.r_e)});"],
-                    self.logger)
-                r_E = self.app.doJob(Q_E)
-                self.insert_data_into_Qh_table(r_E, self.re_tab)
+                re_name = self.get_fully_qualified_table_name(self.re_tab)
+                self.connectionHelper.execute_sql([self.connectionHelper.queries.drop_table_cascade(re_name),
+                                                   f"Create unlogged table {re_name} "
+                                                   f"(like {self.get_fully_qualified_table_name(self.r_e)});"],
+                                                  self.logger)
+                # Fill re_E inside the engine (null-containing rows dropped, as before).
+                if not self._insert_nullfree_from_query(re_name, Q_E):
+                    self.logger.warning("Server-side re_E materialization failed; using client-side path.")
+                    r_E = self.app.doJob(Q_E)
+                    self.insert_data_into_Qh_table(r_E, self.re_tab)
                 self.connectionHelper.execute_sql([self.connectionHelper.queries.drop_view(
                     self.get_fully_qualified_table_name(self.r_e)),
                     self.connectionHelper.queries.create_view_as(
@@ -63,6 +117,7 @@ class NepComparator(ResultComparator):
         return check
 
     def insert_data_into_Qh_table(self, res_Qh, table):
+        # Client-side fallback only; the normal path is _insert_nullfree_from_query.
         header = str(res_Qh[0]).replace('\'', '').replace(',)', ')')
         qualified_table = self.get_fully_qualified_table_name(table)
         single_cell_result = len(res_Qh) == 2 and len(res_Qh[1]) == 1
